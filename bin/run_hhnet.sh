@@ -37,6 +37,10 @@ Outputs:
   Staged copy for Nextflow:
     <outdir>/clusters_<NETWORK>_<SCORE>.tsv
 
+  Input record:
+    .../data/run_inputs.tsv names the score and PPI files the folder was made from, with their SHA-256.
+    main.nf reads it before a later run into the same folder (see "Overwrite check" in the README).
+
 Caching:
   Similarity matrix:
     Cached globally under <hhnet_dir>/cache/similarity_matrices/ using a hash of the
@@ -581,6 +585,34 @@ store_cached_intermediates() {
   echo "[Intermediate cache] Store complete — stamp written"
 }
 
+# Record which input files this run folder is made from, before anything in it is replaced. main.nf
+# compares it with the next run's inputs and stops a run with other data from overwriting the folder.
+write_run_inputs() {
+  python - "$SCORES" "$PPI" "$1" <<'PY'
+import datetime
+import hashlib
+import os
+import sys
+
+def sha256(path):
+    h = hashlib.sha256()
+    with open(path, 'rb') as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b''):
+            h.update(chunk)
+    return h.hexdigest()
+
+scores, ppi, out = sys.argv[1:4]
+with open(out, 'w') as f:
+    f.write("scores\t{}\n".format(os.path.realpath(scores)))
+    f.write("scores_sha256\t{}\n".format(sha256(scores)))
+    f.write("ppi\t{}\n".format(os.path.realpath(ppi)))
+    f.write("ppi_sha256\t{}\n".format(sha256(ppi)))
+    f.write("written\t{}\n".format(datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")))
+PY
+}
+
+write_run_inputs "${DATA_DIR}/run_inputs.tsv"
+
 echo "Preparing PPI: generating index_gene.tsv + indexed edge_list.tsv (and removing duplicates / extra columns as needed)..."
 prepare_ppi_indexed "$PPI" "$EDGE_LIST_FILE" "$INDEX_GENE_FILE" "$GENES_FILE"
 
@@ -630,6 +662,10 @@ if [[ -n "$INTERMEDIATE_CACHE_DIR" ]]; then
 fi
 
 if [[ "$_INTERMEDIATE_CACHE_HIT" -eq 0 ]]; then
+  # A cache hit in an earlier run left links here that point into that run's cache entry. Remove them
+  # first: the steps below would otherwise write through them and replace the earlier data's cached files.
+  find "${INTERMEDIATE_DIR}/${NETWORK}_${SCORE}" -maxdepth 1 -type l -delete
+
   echo "Finding permutation bins..."
   python src/find_permutation_bins.py \
     -gsf "$SCORES0_FILE" \
