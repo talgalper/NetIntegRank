@@ -157,10 +157,12 @@ chmod +x bin/run_hhnet.sh bin/process_hhnet_results.R bin/run_ranking.R
 
 > If the run is repeatedly being stopped when trying to annotate IDs, try again later or restart the working environment. Sometimes it's just issues on the Ensembl server side.
 
+> If a run stops because it would overwrite the results of an earlier run, it prints a command to run instead. See [Overwrite check](#overwrite-check).
+
 
 ### Example run (default params)
 
-It is suggested to defaults unless you are comfortable with this tool which you can run easily by calling the default [parameter file](params/example_default.yaml) which you will need to update at the indicated fields. I would suggested making a copy of this file and changing the name to something more appropriate as well.
+It is suggested to defaults (unless you are comfortable) which you can run easily by calling the default [parameter file](params/example_default.yaml) which you will need to update at the indicated fields. I would suggested making a copy of this file and changing the name to something more appropriate as well.
 
 ```bash
 nextflow run main.nf -profile conda -params-file params/example_default.yaml
@@ -240,15 +242,23 @@ The files in `assets/` are the human reference datasets, and the pipeline uses t
 
 ### STRING PPI network
 
+<details>
+<summary>How the network was built</summary>
+
 * Built from STRING v12.5 `9606.protein.physical.links.full.v12.5.txt.gz` (physical interactions only), downloaded in November 2026 from https://string-db.org/cgi/download.
 * Interactions with a `combined_score` of at least 400 are kept, and the score is stored divided by 1000 (0.4 to 0.999), as in 1.0.
 * STRING protein IDs are mapped to Ensembl gene IDs through STRING's protein aliases (source `Ensembl_gene`) and to gene symbols through STRING's protein info file. STRING 12.5 reuses the 12.0 versions of both files.
 * Each interaction is listed once.
 * The gene-symbol file uses STRING's own gene names, which date from 2023 and differ from current names for some genes (for example `G6PC`, now `G6PC1`). The druggability and citation tables use Ensembl 116 names, so a renamed gene finds no match when the symbol file is the network. The Ensembl ID file avoids this, because the pipeline names its genes from Ensembl 116.
 
+</details>
+
 ### Druggability scores
 
 `druggability_scores_annot.csv` gives each human protein a structure-based druggability score, `drug_score`, between 0 and 1.
+
+<details>
+<summary>How the scores were built</summary>
 
 * **Structures.** AlphaFold DB v6 models of the human reference proteome (UP000005640, https://alphafold.ebi.ac.uk), and for each protein the SWISS-MODEL Repository model (https://swissmodel.expasy.org/repository, models of release 2026-09.1) with a sequence identity of at least 60% and the best QMEANDisCo global score. AlphaFold DB provides proteins longer than 2,700 residues as overlapping fragments, and each fragment is scored on its own.
 * **Filters.** Models shorter than 80 residues are not scored. Models are not filtered on their overall confidence: the confident-region rule below leaves out their poorly modelled parts instead, so a mostly disordered protein is still scored on its well-modelled regions.
@@ -259,6 +269,11 @@ The files in `assets/` are the human reference datasets, and the pipeline uses t
 * Proteins with no usable score have `drug_score` 0, so their genes are still ranked (928 proteins: 531 with no pocket or window in a confident region, 394 whose only structures are under 80 residues, and 3 that score 0).
 * Gene names, descriptions and biotypes come from Ensembl 116, the release the pipeline names its genes with. There is one row per protein and gene name, and the pipeline keeps the highest `drug_score` per gene name.
 * Proteins that Ensembl 116 does not link to a gene have no gene name, and their scores cannot reach the pipeline's genes. This includes a few well-known genes whose main UniProt protein Ensembl 116 does not record, for example POLR2A (P24928) and LIN52 (Q52LA3). Such genes have no `drug_score`, so the pipeline lists them in `final_ranked_incomplete.tsv` rather than ranking them.
+
+</details>
+
+<details>
+<summary>Columns</summary>
 
 | Column | Contents |
 |---|---|
@@ -274,12 +289,19 @@ The files in `assets/` are the human reference datasets, and the pipeline uses t
 | `drug_score_tool` | Tool that gave `drug_score`: `fpocket` or `PocketMiner` (fpocket on a tie); empty if no score |
 | `drug_score_source` | Structure that gave `drug_score`: `AF` or `SM` (AlphaFold on a tie) |
 
+</details>
+
 ### Citation counts
+
+<details>
+<summary>How the counts were built</summary>
 
 * `counts` is the number of distinct PubMed articles in which PubTator3 found a mention of the gene. Every article counts, whatever its topic.
 * Built from PubTator3's gene annotations (`gene2pubtator3.gz`, downloaded on 13 November 2026 from https://ftp.ncbi.nlm.nih.gov/pub/lu/PubTator3/). Mentions that PubTator links to more than one gene are left out.
 * PubTator3 identifies genes by NCBI gene ID. These are named through Ensembl 116, so only human genes are kept, under the same gene names the pipeline uses. Where Ensembl links one NCBI gene to several genes (mostly near-identical paralogs), the gene that carries NCBI's own symbol is used.
 * Columns: `symbol`, `counts`.
+
+</details>
 
 ### ML scores
 
@@ -314,6 +336,9 @@ Then point the pipeline at the new folder:
 ```bash
 nextflow run main.nf -profile conda --scores my_scores.csv --reference_dir reference_data/2027-03
 ```
+
+<details>
+<summary>The output folder, datasets and options</summary>
 
 The folder (by default `reference_data/<date>` in the folder you run from) holds:
 
@@ -352,15 +377,27 @@ The druggability rebuild checks the operating system, the free disk and the tool
 
 The defaults are the settings that built the bundled files. Changing a scoring setting gives a table built by a different method; the setting is recorded in its provenance.
 
+</details>
+
+<details>
+<summary>Stopping and resuming, Ensembl, environments</summary>
+
 **Stopping and resuming.** Run the same command again with `-resume` and the same `--data_outdir`. Finished steps are skipped, and fpocket and PocketMiner carry on from the last structure they finished. To rescore with a different `--min_residues`, `--min_conf` or PocketMiner setting, rerun into the same folder with `-resume`: the structures and the per-structure fpocket and PocketMiner outputs are reused and only the tables are rebuilt. A different whole-model filter or a new data release changes the set of structures, so it goes into a new folder: the scoring steps refuse to reuse working files made from different structures.
 
 **Ensembl.** The citation counts and the druggability gene names are looked up in the Ensembl 116 BioMart archive. When it is unreachable, these steps wait and try again (after 10, 20 and 40 minutes) before the run stops.
 
 **Environments.** With `-profile conda`, `update_data.nf` uses `envs/data.yaml` (R, fpocket 4.2.3, aria2, zstd) and `envs/pocketminer.yaml` (Python 3.7 with TensorFlow 2.1.0 for PocketMiner). Building the PocketMiner environment compiles mdtraj, which needs a C compiler on the system (Linux: `build-essential`; macOS: the Xcode command line tools).
 
+</details>
+
 Each step can also be run by hand, without Nextflow: see [`data_scripts/`](data_scripts/README.md).
 
+<details>
+<summary>For maintainers: making a new set the bundled data</summary>
+
 > **Maintainers:** to make a new set the bundled data, run `data_scripts/promote_data.sh <set folder> --label <dataset>=<version of the bundled file>` (for example `--label string=v12.5`). It checks the new files against the bundled ones, moves the bundled files to `assets/legacy_data/` under their version names, copies the new files in and lists what is left to do (README, test snapshot, version history). The provenance records stay in the set folder, outside git.
+
+</details>
 
 ---
 
@@ -402,12 +439,7 @@ The HHNet wrapper is expected to:
 * collapse duplicated undirected edges
 * generate internal indexed network files for HHNet
 
-> **Caching-**
-> HHNet performs two levels of caching to avoid redundant computation:
->
-> - **Similarity matrix** — `similarity_matrix.h5` and `beta.txt` are cached globally under `<hhnet_dir>/cache/similarity_matrices/` keyed by a hash of the indexed PPI edge list. The same PPI network always reuses the cached matrix regardless of run ID or score file.
->
-> - **Intermediate files** — if `--hhnet_intermediate_cache_dir` is set, the permutation bins, permuted scores, and hierarchy files written to `intermediate/<network>_<score>/` are cached under that directory, keyed by a combined hash of the indexed PPI and score file. A cache hit skips `find_permutation_bins`, `permute_scores`, and `construct_hierarchy` entirely. This is most valuable when re-running with the same inputs but different downstream parameters (e.g. `--hhnet_min_cluster_size`).
+HHNet caches the work it does on a network so that later runs can reuse it; see [Caching](#caching).
 
 ---
 
@@ -459,7 +491,12 @@ Useful additional column:
 
 If `--gene_map` is not provided, the ranking stage attempts to reuse an annotation cache before falling back to online annotation lookup via Ensembl BioMart.
 
+<details>
+<summary>Note on the BioMart lookup (Ensembl 116)</summary>
+
 **Note on the BioMart lookup.** Ensembl 116 (June 2026) is the last Ensembl release that includes BioMart, and it is served from the Ensembl archive site (`jun2026.archive.ensembl.org`). The pipeline queries that BioMart service directly over HTTPS rather than through the `biomaRt` R package, because the `biomaRt` versions available through conda can no longer connect to it. Gene names, descriptions, biotypes and UniProt IDs therefore reflect Ensembl 116. Both the HHNet post-processing stage and the ranking stage use this lookup, and it needs internet access unless every gene is already in the annotation cache (or, for the ranking stage, `--gene_map` is supplied).
+
+</details>
 
 ---
 
@@ -468,8 +505,12 @@ If `--gene_map` is not provided, the ranking stage attempts to reuse an annotati
 ### General
 
 * `--outdir`
-  Output directory.
+  Output directory. A run stops if it already holds results from an earlier run (see [Overwrite check](#overwrite-check)).
   Default: `results`
+
+* `--overwrite`
+  Let a run replace the results of an earlier run, in `--outdir` and in its HHNet run folder, instead of stopping (see [Overwrite check](#overwrite-check)).
+  Default: `false`
 
 * `--reference_dir`
   Folder holding the four reference files under the bundled names. A per-file flag (`--ppi_network`, `--druggability`, `--ml_scores`, `--citations`) replaces that one file.
@@ -494,10 +535,7 @@ If `--gene_map` is not provided, the ranking stage attempts to reuse an annotati
 * `--hhnet_run_id`
   Default: `null`
 
-  Behaviour:
-
-  * if set, HHNet writes run-specific outputs using that ID
-  * if not set, behaviour depends on the HHNet wrapper configuration
+  Names HHNet's working folder, `bin/hierarchical-hotnet/runs/<hhnet_run_id>/`. Without a run ID, HHNet works in `bin/hierarchical-hotnet/` itself, which every run without one shares. Give each dataset its own run ID (see [Overwrite check](#overwrite-check)).
 
 * `--hhnet_dir`
   Optional explicit path to an HHNet installation/directory
@@ -654,6 +692,9 @@ nf-test test tests/main.nf.test --profile conda --verbose
 
 This is useful for checking that the main workflow can execute end-to-end in the expected testing configuration.
 
+<details>
+<summary>Module tests, running every test, and notes</summary>
+
 ### Module-level tests
 
 You can also run individual module tests, for example:
@@ -668,7 +709,7 @@ nf-test test tests/modules/local/ranking.nf.test --profile conda --verbose
 ### Running all tests
 
 If your repository is organised with the standard `tests/` layout, you can run all tests with:
-> Use this after changing a single stage: it runs the full pipeline test above plus the three module tests, so it takes noticeably longer.
+> Use this after changing a single stage: it runs the full pipeline test above plus the three module tests, so it takes noticeably longer. It also runs two sets of quick stub tests: `tests/overwrite_check.nf.test` (the [overwrite check](#overwrite-check)) and `tests/update_data.nf.test`.
 
 ```bash
 nf-test test tests --profile conda --verbose
@@ -679,6 +720,8 @@ nf-test test tests --profile conda --verbose
 * the tests assume the Conda profile is available
 * the tests may rely on files under `tests/fixtures/`, `tests/results/`, and `assets/`
 * failures involving `command not found` or `permission denied` often indicate that scripts in `bin/` are not executable
+
+</details>
 
 ---
 
@@ -706,7 +749,56 @@ Two stages look up gene annotation online (see the note under "Optional gene map
 * **HHNet post-processing** queries Ensembl BioMart on every run that is not resumed from Nextflow's cache, so it needs internet access.
 * **Ranking** needs internet access unless `--gene_map` is provided or its annotation cache already covers every gene.
 
+### Overwrite check
+
+Before anything runs, the pipeline checks whether the run would overwrite the results of an earlier run. If it would, it stops and prints a command to run instead. Two places are checked:
+
+* **The output folder (`--outdir`).** The run stops if the folder already holds `hhnet/`, `hhnet_processing/` or `ranking/`. The one exception is a `-resume` of the run that wrote them, from the same score and PPI files.
+* **HHNet's run folder.** HHNet does its work in `bin/hierarchical-hotnet/runs/<hhnet_run_id>/`, or in `bin/hierarchical-hotnet/` itself when no run ID is set; the folder is printed when a run starts. The run stops if the folder holds a run made from a different score file or PPI network, or a run made by an earlier version, which did not record its input data. Rerunning the same data in the same folder is safe and does not stop.
+
+The message says what would be overwritten and gives your command back twice, ready to copy:
+
+* with a new `--hhnet_run_id` and/or `--outdir`, named after the score file and checked to be free (`B.csv` gives run ID `B` and output folder `results_B`; `B_2`, `results_B_2` and so on if those are taken);
+* with `--overwrite true`, which runs anyway. Files with the same names are replaced; files the new run does not make, such as network plots that are skipped for large networks, are left where they are.
+
+<details>
+<summary>Example message</summary>
+
+```text
+This run would overwrite the results of an earlier run, so it stopped before running anything.
+
+  * --outdir results already holds results: hhnet/, hhnet_processing/, ranking/ (run tiny_euler, started 2026-11-23 17:08:29, from scores /home/me/data/A.csv).
+  * HHNet run folder /home/me/NetIntegRank/bin/hierarchical-hotnet/runs/A holds an HHNet run made from other input data (scores /home/me/data/A.csv).
+
+To keep the earlier results, give this run its own run ID and output folder:
+
+    nextflow run main.nf -profile conda --scores data/B.csv --hhnet_run_id B --outdir results_B
+
+To replace them, add --overwrite true. Files with the same names are replaced; files this run
+does not make are left where they are:
+
+    nextflow run main.nf -profile conda --scores data/B.csv --hhnet_run_id A --overwrite true
+```
+
+</details>
+
+To run several datasets, give each its own run ID and output folder. `--scores` takes one file; a pattern that matches several files stops with an error.
+
+```bash
+for f in data/*.csv; do
+  name=$(basename "$f" .csv)
+  nextflow run main.nf -profile conda --scores "$f" --hhnet_run_id "$name" --outdir "results_$name"
+done
+```
+
+Each HHNet run folder records the files it was made from, with their SHA-256, in `data/run_inputs.tsv`. Each output folder records the run that wrote it in `pipeline_info/run_record.tsv`: Nextflow session and run name, start time, the score and PPI files with their SHA-256, and the command.
+
 ### Caching
+
+HHNet keeps work that later runs can reuse: the similarity matrix of each PPI network, and the permutations and hierarchies of each combination of network, scores and number of permutations.
+
+<details>
+<summary>How the caches work</summary>
 
 **Similarity matrix**
 
@@ -714,7 +806,7 @@ Similarity matrices generated by HHNet are cached under `<hhnet_dir>/cache/simil
 
 **Intermediate files**
 
-If `--hhnet_intermediate_cache_dir` is provided, the permutation bins, permuted scores, and hierarchy files are cached at that path, keyed by a combined SHA-256 hash of the indexed PPI and score file and by the number of permutations, so a run with a different `--hhnet_num_permutations` computes its own. On a cache hit the three most expensive parallel steps are skipped entirely and their outputs are linked into the current run directory before `process_hierarchies` executes as normal.
+The permutation bins, permuted scores, and hierarchy files are cached under `--hhnet_intermediate_cache_dir` (default `bin/hierarchical-hotnet/cache/hhnet_intermediates/`), keyed by a combined SHA-256 hash of the indexed PPI and score file and by the number of permutations, so a run with a different `--hhnet_num_permutations` computes its own. On a cache hit the three most expensive parallel steps are skipped entirely and their outputs are linked into the current run directory before `process_hierarchies` executes as normal. A run that has to compute its intermediates first removes any links an earlier run left in its folder, so it never writes into another run's cache entry.
 
 A stable path outside the Nextflow work directory is recommended so the cache persists across `-resume` runs and `nextflow clean`:
 
@@ -725,6 +817,8 @@ params.hhnet_intermediate_cache_dir = "${projectDir}/cache/hhnet_intermediates"
 
 Add `cache/` to `.gitignore` to keep it out of version control.
 
+</details>
+
 ---
 
 ## Version history
@@ -734,6 +828,9 @@ Key changes between versions, newest first.
 ### 2.0 (November 2026)
 
 The first update to the original version. **Rankings from 2.0 are not byte identical to rankings from 1.0.**
+
+<details>
+<summary>What changed in 2.0</summary>
 
 * **Gene annotation queries Ensembl BioMart directly.**
   Ensembl 116 (June 2026) is the last Ensembl release that includes BioMart, and the `biomaRt` R package versions available through Conda can no longer connect to it. Both R stages now send their queries straight to the Ensembl 116 archive over HTTPS, and the R environment installs `httr` instead of `biomaRt`. Gene names, descriptions, biotypes and UniProt IDs are therefore fixed at Ensembl 116. See the note under "Optional gene mapping" above.
@@ -753,6 +850,12 @@ The first update to the original version. **Rankings from 2.0 are not byte ident
 * **HHNet's intermediate cache is keyed on the number of permutations as well.**
   The cached permutation bins, permuted scores and hierarchies were looked up by the PPI network and the scores only, so a run with more permutations than a cached entry reused that entry: HHNet then stopped with a missing-file error or, when files from an earlier run under the same `--hhnet_run_id` were still in its folder, used those without a warning. The key now includes `--hhnet_num_permutations`. Results are unchanged for runs that did not change the permutation count; cache entries made by earlier versions are not reused, so they are recomputed once.
 
+* **HHNet no longer writes into another run's cache entry.**
+  When HHNet reuses cached intermediate files, it links them into its run folder. If the next run in that folder had a different score file or PPI network, HHNet wrote its new files through those links and replaced the earlier data's cached files, so a later run of the earlier data reused the wrong files without a warning. A run that computes its intermediates now removes those links first. Runs that kept each dataset in its own run folder were not affected. If runs with different data shared a run folder before this change, delete `bin/hierarchical-hotnet/cache/hhnet_intermediates/` so the cache is rebuilt.
+
+* **Runs stop instead of overwriting earlier results.**
+  Before anything runs, the pipeline checks for an output folder that already holds results (unless the run resumes the run that wrote them, from the same input data) and for an HHNet run folder holding a run made from other data. If it finds either, it stops, says what would be overwritten, and prints the command twice: with a new `--hhnet_run_id` and/or `--outdir`, and with the new `--overwrite true`, which runs anyway (see [Overwrite check](#overwrite-check)). HHNet run folders record their input data in `data/run_inputs.tsv` and output folders record the run that wrote them in `pipeline_info/run_record.tsv`; folders made by earlier versions have no record, so a run into one stops until it gets a new name or `--overwrite true`. `--scores` must name a single file: a pattern matching several files used to run only one of them, and now stops with an error. Each run prints the HHNet run folder it uses.
+
 * **Updated reference data.** The new files are described under [Bundled reference data](#bundled-reference-data); the files that shipped with 1.0 are kept in `assets/legacy_data/` (see [Legacy data](#legacy-data)).
   * *PPI network:* STRING 12.0 to 12.5, at the same cut-off (combined score of at least 400). Each interaction is now listed once.
   * *Druggability:* rebuilt from new structures (AlphaFold DB v4 to v6, SWISS-MODEL Repository 2024 to 2026), with fpocket and PocketMiner run again on every structure. Pockets and windows now count only in confidently modelled regions, which replaces the filter on whole-model confidence, and the 80-residue minimum applies to both tools. Gene names come from Ensembl 116, the release the pipeline names its genes with. The file is renamed `druggability_scores_annot.csv` (was `druggability_scores_annot2.0.csv`) and columns are renamed: `uniprot_gn_id` to `uniprot_id`, `Fpocket_method` to `FP_source`, `struct_score` to `FP_struct_score`, `PocketMiner_method` to `CP_source` and `source` to `drug_score_source`; `drug_score_tool` is new. The pipeline reads only `external_gene_name` and `drug_score`.
@@ -766,6 +869,8 @@ The first update to the original version. **Rankings from 2.0 are not byte ident
 * **Input formats corrected.** The input-format section now lists the columns the pipeline actually requires, and says that ML scores cannot be used as a ranking feature.
 
 * **The test snapshot was re-recorded** to match the new outputs.
+
+</details>
 
 ### 1.0 (March 2026)
 

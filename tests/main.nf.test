@@ -21,6 +21,7 @@ nextflow_pipeline {
                 hhnet_num_permutations = 10
                 hhnet_compile_fortran = "never"
                 hhnet_run_id = "test"
+                overwrite = true   // these tests reuse run ID "test" and tests/results/ on purpose
 
                 hhnet_min_cluster_size = 2
                 hhnet_n_clusters = 0
@@ -64,6 +65,7 @@ nextflow_pipeline {
                 hhnet_num_permutations = 10
                 hhnet_compile_fortran = "never"
                 hhnet_run_id = "test"
+                overwrite = true   // these tests reuse run ID "test" and tests/results/ on purpose
 
                 hhnet_min_cluster_size = 2
                 hhnet_n_clusters = 0

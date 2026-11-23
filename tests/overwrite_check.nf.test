@@ -1,0 +1,153 @@
+nextflow_pipeline {
+
+    name "Test the overwrite check in main.nf"
+    script "main.nf"
+
+    // All -stub-run. Each test makes its own --outdir and HHNet folder under outputDir (nf-test empties it
+    // first), so nothing in the repo is read or written. Tests that get past the check set the conda envs to
+    // null so the stub tasks build none.
+
+    test("Stops when --outdir already holds results") {
+        options "-stub-run"
+
+        when {
+            params {
+                new File("${outputDir}/out/ranking").mkdirs()
+                new File("${outputDir}/out/ranking/final_ranked.tsv").text = "earlier results\n"
+
+                outdir = "${outputDir}/out"
+                scores = "${projectDir}/tests/fixtures/DE_test.csv"
+                ppi_network = "${projectDir}/tests/fixtures/PPI_test.csv"
+                hhnet_dir = "${outputDir}/hhnet"
+                hhnet_run_id = "fresh"
+            }
+        }
+
+        then {
+            def out = workflow.stdout.join('\n')
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert out.contains("already holds results: ranking/")
+            assert out.contains("--outdir ${outputDir}/out_DE_test")
+            assert out.contains("--overwrite true")
+            assert !new File("${outputDir}/out/hhnet").exists()
+            assert new File("${outputDir}/out/ranking/final_ranked.tsv").text == "earlier results\n"
+        }
+    }
+
+    test("Stops when the HHNet run folder holds a run made from other data") {
+        options "-stub-run"
+
+        when {
+            params {
+                new File("${outputDir}/hhnet/runs/old/data").mkdirs()
+                new File("${outputDir}/hhnet/runs/old/data/run_inputs.tsv").text =
+                    "scores\t/elsewhere/other_scores.csv\nscores_sha256\t0000\nppi\t/elsewhere/ppi.csv\nppi_sha256\t0000\n"
+
+                outdir = "${outputDir}/out"
+                scores = "${projectDir}/tests/fixtures/DE_test.csv"
+                ppi_network = "${projectDir}/tests/fixtures/PPI_test.csv"
+                hhnet_dir = "${outputDir}/hhnet"
+                hhnet_run_id = "old"
+            }
+        }
+
+        then {
+            def out = workflow.stdout.join('\n')
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert out.contains("runs/old holds an HHNet run made from other input data (scores /elsewhere/other_scores.csv; PPI /elsewhere/ppi.csv)")
+            assert out.contains("--hhnet_run_id DE_test")
+            assert !new File("${outputDir}/out").exists()
+        }
+    }
+
+    test("Stops when the HHNet run folder did not record its data") {
+        options "-stub-run"
+
+        when {
+            params {
+                new File("${outputDir}/hhnet/runs/legacy/intermediate").mkdirs()
+
+                outdir = "${outputDir}/out"
+                scores = "${projectDir}/tests/fixtures/DE_test.csv"
+                ppi_network = "${projectDir}/tests/fixtures/PPI_test.csv"
+                hhnet_dir = "${outputDir}/hhnet"
+                hhnet_run_id = "legacy"
+            }
+        }
+
+        then {
+            assert workflow.failed
+            assert workflow.stdout.join('\n').contains("did not record which data it was made from")
+        }
+    }
+
+    test("Runs when --outdir and the run folder are new, and records the run") {
+        options "-stub-run"
+
+        when {
+            params {
+                outdir = "${outputDir}/out"
+                scores = "${projectDir}/tests/fixtures/DE_test.csv"
+                ppi_network = "${projectDir}/tests/fixtures/PPI_test.csv"
+                hhnet_dir = "${outputDir}/hhnet"
+                hhnet_run_id = "fresh"
+                hhnet_conda_env = null
+                r_conda_env = null
+            }
+        }
+
+        then {
+            assert workflow.success
+            assert workflow.trace.tasks().size() == 3
+            def record = new File("${outputDir}/out/pipeline_info/run_record.tsv").text
+            assert record.contains("scores\t${projectDir}/tests/fixtures/DE_test.csv")
+            assert record.contains("ppi\t${projectDir}/tests/fixtures/PPI_test.csv")
+        }
+    }
+
+    test("--overwrite true runs despite earlier results") {
+        options "-stub-run"
+
+        when {
+            params {
+                new File("${outputDir}/out/ranking").mkdirs()
+                new File("${outputDir}/hhnet/runs/legacy/intermediate").mkdirs()
+
+                outdir = "${outputDir}/out"
+                scores = "${projectDir}/tests/fixtures/DE_test.csv"
+                ppi_network = "${projectDir}/tests/fixtures/PPI_test.csv"
+                hhnet_dir = "${outputDir}/hhnet"
+                hhnet_run_id = "legacy"
+                overwrite = true
+                hhnet_conda_env = null
+                r_conda_env = null
+            }
+        }
+
+        then {
+            assert workflow.success
+            assert workflow.trace.tasks().size() == 3
+        }
+    }
+
+    test("Stops when --scores matches several files") {
+        options "-stub-run"
+
+        when {
+            params {
+                outdir = "${outputDir}/out"
+                scores = "${projectDir}/tests/fixtures/*.csv"
+                ppi_network = "${projectDir}/tests/fixtures/PPI_test.csv"
+                hhnet_dir = "${outputDir}/hhnet"
+                hhnet_run_id = "fresh"
+            }
+        }
+
+        then {
+            assert workflow.failed
+            assert workflow.stdout.join('\n').contains("--scores matched 2 files (DE_test.csv, PPI_test.csv)")
+        }
+    }
+}

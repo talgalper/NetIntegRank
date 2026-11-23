@@ -3,10 +3,12 @@ nextflow.enable.dsl=2
 include { HHNET }      from './modules/local/hhnet'
 include { HHNET_POST } from './modules/local/hhnet_post'
 include { RANKING }    from './modules/local/ranking'
+include { singleScoresFile; checkOverwrite; writeRunRecord; hhnetHome; hhnetRunFolder } from './modules/local/overwrite_check'
 
 workflow {
 
   if( !params.scores )        error "Missing required --scores"
+  def scores_file = singleScoresFile(params.scores)
 
   // Reference data: a file given by its own flag, else the file of that name in --reference_dir,
   // which defaults to the bundled files in assets/
@@ -20,6 +22,17 @@ workflow {
   log.info "                druggability = ${drug_file}"
   log.info "                ml_scores    = ${ml_file}"
   log.info "                citations    = ${cit_file}"
+  log.info "HHNet run folder:            ${hhnetRunFolder(hhnetHome(projectDir, params.hhnet_dir), params.hhnet_run_id)}"
+
+  // Stop before anything runs if this run would overwrite an earlier run's results (see "Overwrite check"
+  // in the README); the error message gives a command that avoids it
+  def run_inputs = checkOverwrite(
+    scores: scores_file, ppi: file(ppi_file, checkIfExists: true), outdir: params.outdir,
+    runId: params.hhnet_run_id, hhnetDir: params.hhnet_dir, projectDir: projectDir,
+    overwrite: params.overwrite.toString().toLowerCase() == 'true',
+    resume: workflow.resume, sessionId: workflow.sessionId, commandLine: workflow.commandLine
+  )
+  writeRunRecord(params.outdir, run_inputs, workflow)
 
   def scores_ch = channel.fromPath(params.scores, checkIfExists: true)
   def ppi_ch    = channel.fromPath(ppi_file, checkIfExists: true)
