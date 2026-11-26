@@ -2,14 +2,18 @@ library(data.table)
 
 #### STRING physical PPI network for NetIntegRank (assets/STRING_physical_ENSG.csv, assets/STRING_physical_geneSymbol.csv) ####
 
-# usage: Rscript update_STRING_data.R [--links-version 12.5] [--info-version 12.0] [--out-dir STRING_data]
+# usage: Rscript update_STRING_data.R [--links-version 12.5] [--info-version 12.0] [--min-score 500] [--out-dir STRING_data]
 #   --links-version  STRING release of the physical links file (default 12.5)
 #   --info-version   STRING release of the protein info and aliases files (default 12.0: STRING 12.5 reuses the
 #                    12.0 files; for a release that ships its own, give the same version as --links-version)
+#   --min-score      keep interactions with a combined_score of at least this, on STRING's 0-1000 scale
+#                    (default 500, i.e. 0.5). STRING 12.5 scores a link backed by a single experimental record at
+#                    456 or 457, so a cut-off of 400 lets in about 164,000 single-study links and makes the baits
+#                    of a few large pull-down studies into hubs with thousands of partners.
 #   --out-dir        where the downloads, the two output files and the provenance record go (default STRING_data,
 #                    relative to where the script is run). Downloads already there are not fetched again.
 args <- commandArgs(trailingOnly = TRUE)
-opt <- list(links_version = "12.5", info_version = "12.0", out_dir = "STRING_data")
+opt <- list(links_version = "12.5", info_version = "12.0", min_score = "500", out_dir = "STRING_data")
 if (length(args) %% 2 != 0) stop("arguments come in --name value pairs; see the usage at the top of the script")
 for (i in seq(1, length(args), by = 2)) {
   key <- gsub("-", "_", sub("^--", "", args[i]))
@@ -19,6 +23,11 @@ for (i in seq(1, length(args), by = 2)) {
 for (k in c("links_version", "info_version")) {
   if (!grepl("^[0-9]+(\\.[0-9]+)*$", opt[[k]])) stop("--", gsub("_", "-", k), " must be a version such as 12.5")
 }
+# the cut-off is on STRING's own 0-1000 scale: a value such as 0.5 would keep every interaction, so refuse it
+if (!grepl("^[0-9]+$", opt$min_score) || as.integer(opt$min_score) > 1000) {
+  stop("--min-score must be a whole number from 0 to 1000 (STRING's scale: 500 means 0.5); got ", opt$min_score)
+}
+min_score <- as.integer(opt$min_score)
 
 # where the downloads and the two output files go
 data_dir <- opt$out_dir
@@ -57,7 +66,7 @@ colnames(STRING_edge_symbol)[4] <- "protein1_symbol"
 STRING_edge_symbol <- merge.data.table(STRING_edge_symbol, STRING_info, by.x = "protein2", by.y = "ENSP", all.x = T, sort = F)
 colnames(STRING_edge_symbol)[5] <- "protein2_symbol"
 STRING_edge_symbol <- subset(STRING_edge_symbol, select = c("protein1_symbol", "protein2_symbol", "combined_score"))
-STRING_edge_symbol <- STRING_edge_symbol[STRING_edge_symbol$combined_score >= 400, ]
+STRING_edge_symbol <- STRING_edge_symbol[STRING_edge_symbol$combined_score >= min_score, ]
 STRING_edge_symbol$combined_score <- STRING_edge_symbol$combined_score / 1000
 
 STRING_aliases <- fread(cmd = paste("gzip -dc", shQuote(string_files["aliases"])))
@@ -69,7 +78,7 @@ colnames(STRING_edge_ensemblGene)[4] <- "protein1_ENSG"
 STRING_edge_ensemblGene <- merge.data.table(STRING_edge_ensemblGene, STRING_aliases, by.x = "protein2", by.y = "#string_protein_id", all.x = T, sort = F)
 colnames(STRING_edge_ensemblGene)[5] <- "protein2_ENSG"
 STRING_edge_ensemblGene <- subset(STRING_edge_ensemblGene, select = c("protein1_ENSG", "protein2_ENSG", "combined_score"))
-STRING_edge_ensemblGene <- STRING_edge_ensemblGene[STRING_edge_ensemblGene$combined_score >= 400, ]
+STRING_edge_ensemblGene <- STRING_edge_ensemblGene[STRING_edge_ensemblGene$combined_score >= min_score, ]
 STRING_edge_ensemblGene$combined_score <- STRING_edge_ensemblGene$combined_score / 1000
 
 # same layout as the files in assets/ (quoted IDs and header)
@@ -91,7 +100,8 @@ writeLines(c(
   "",
   sprintf("data_version: STRING v%s", opt$links_version),
   sprintf("STRING release: links v%s; protein info and aliases v%s", opt$links_version, opt$info_version),
-  "Cut-off: combined_score >= 400 (stored divided by 1000); each interaction listed once",
+  sprintf("Cut-off: combined_score >= %d (STRING's 0-1000 scale; stored divided by 1000); each interaction listed once",
+          min_score),
   "",
   "Downloads (organism 9606):",
   paste0("  ", string_urls),

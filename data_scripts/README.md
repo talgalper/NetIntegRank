@@ -19,10 +19,11 @@ Each script writes into its own working folder, with a provenance record (source
 ```bash
 Rscript update_STRING_data.R                                  # STRING 12.5, as bundled
 Rscript update_STRING_data.R --links-version 13.0 --info-version 13.0 --out-dir STRING_13
+Rscript update_STRING_data.R --min-score 700 --out-dir STRING_high   # high-confidence interactions only
 ```
 
 * Downloads the human (9606) STRING files into `STRING_data/` (or `--out-dir`) in the current folder: the physical links file of `--links-version` (default 12.5), and the protein info and aliases files of `--info-version` (default 12.0: STRING 12.5 reuses the 12.0 versions of these; for a release that ships its own, give the same version for both).
-* Keeps one row per interaction (STRING lists each one in both directions) and interactions with a `combined_score` of at least 400, stored divided by 1000.
+* Keeps one row per interaction (STRING lists each one in both directions) and interactions with a `combined_score` of at least `--min-score` (default 500, on STRING's 0-1000 scale), stored divided by 1000. The main README's "STRING PPI network" section explains why the default is 500 and not 400.
 * Maps STRING protein IDs to Ensembl gene IDs (aliases with source `Ensembl_gene`) and to gene symbols (protein info).
 * Writes `STRING_physical_ENSG.csv`, `STRING_physical_geneSymbol.csv` and `STRING.provenance.txt`.
 * R package: `data.table`.

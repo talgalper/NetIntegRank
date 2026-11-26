@@ -364,6 +364,7 @@ The druggability rebuild checks the operating system, the free disk and the tool
 | `--reference_dir` | `assets/` | Where the files that are not rebuilt are copied from |
 | `--data_cpus` | all CPUs | CPUs for the druggability steps |
 | `--string_version`, `--string_info_version` | `12.5`, `12.0` | STRING release of the links file, and of the protein info and aliases files (STRING 12.5 reuses the 12.0 files; for a release with its own, give the same version twice) |
+| `--string_min_score` | `500` | Keep interactions with a `combined_score` of at least this, on STRING's 0-1000 scale (500 means 0.5; see [STRING PPI network](#string-ppi-network) for why it is not 400) |
 | `--gene2pubtator3` | download | A kept copy of `gene2pubtator3.gz`, to rebuild an earlier citation table exactly (NCBI replaces the file with each PubTator3 release) |
 | `--alphafold_version` | `latest` | AlphaFold DB version to download, or a number such as `6` |
 | `--alphafold_structures`, `--swissmodel_structures` | download | Score a folder of your own structures instead of downloading that source (named `AF-<UniProt ID>-F<n>-model_v<n>.pdb` and `<UniProt ID>.pdb`; checked before scoring) |
@@ -864,7 +865,7 @@ The first update to the original version. **Rankings from 2.0 are not byte ident
 
 * **Bundled reference data used by default.** `--ppi_network`, `--druggability`, `--ml_scores` and `--citations` default to the files in `assets/`, so `--scores` is the only required input. `--reference_dir` points a run at another folder of reference files, and each run prints the reference files it uses.
 
-* **Updating the reference data.** `update_data.nf` builds new versions of the PPI network, druggability and citation files into a new folder, used with `--reference_dir` (see [Updating the reference data](#updating-the-reference-data)). The scripts it runs are in `data_scripts/`, with instructions for running them by hand in its README.
+* **Updating the reference data.** `update_data.nf` builds new versions of the PPI network, druggability and citation files into a new folder, used with `--reference_dir` (see [Updating the reference data](#updating-the-reference-data)). `--string_min_score` sets the STRING cut-off (default 500). The scripts it runs are in `data_scripts/`, with instructions for running them by hand in its README.
 
 * **Input formats corrected.** The input-format section now lists the columns the pipeline actually requires, and says that ML scores cannot be used as a ranking feature.
 

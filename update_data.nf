@@ -22,6 +22,10 @@ workflow {
                 : params.datasets.toString().tokenize(',').collect { d -> d.trim() }
   def unknown = requested.findAll { d -> !(d in all_datasets) }
   if( unknown ) error "Unknown --datasets ${unknown.join(', ')}: choose from ${all_datasets.join(', ')}, or all"
+  // the STRING cut-off is on STRING's 0-1000 scale: 0.5 would keep every interaction, so refuse it here
+  def min_score = params.string_min_score.toString()
+  if( 'string' in requested && !(min_score ==~ /\d{1,4}/ && (min_score as int) <= 1000) )
+    error "--string_min_score must be a whole number from 0 to 1000 (STRING's scale: 500 means 0.5); got ${min_score}"
 
   // ---- where the new set goes, and where the files that are not rebuilt come from
   def today   = java.time.LocalDate.now().toString()

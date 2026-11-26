@@ -5,7 +5,7 @@
 
 // ---------------------------------------------------------------------------------------- STRING network ---
 process STRING_NETWORK {
-  tag "STRING v${params.string_version}"
+  tag "STRING v${params.string_version}, combined_score >= ${params.string_min_score}"
   label 'data'
   publishDir path: { "${set_dir}/provenance" }, mode: 'copy', pattern: '*.provenance.txt'
 
@@ -21,7 +21,8 @@ process STRING_NETWORK {
     def work = "${set_dir}/build/string"
     """
     Rscript '${params.data_scripts}/update_STRING_data.R' \\
-      --links-version '${params.string_version}' --info-version '${params.string_info_version}' --out-dir '${work}'
+      --links-version '${params.string_version}' --info-version '${params.string_info_version}' \\
+      --min-score '${params.string_min_score}' --out-dir '${work}'
     cp '${work}/STRING_physical_ENSG.csv' '${work}/STRING_physical_geneSymbol.csv' '${work}/STRING.provenance.txt' .
     """
 
@@ -29,7 +30,7 @@ process STRING_NETWORK {
     """
     printf '"protein1_ENSG","protein2_ENSG","combined_score"\\n"ENSG01","ENSG02",0.9\\n' > STRING_physical_ENSG.csv
     printf '"protein1_symbol","protein2_symbol","combined_score"\\n"A","B",0.9\\n' > STRING_physical_geneSymbol.csv
-    printf 'STRING (stub)\\ndata_version: STRING v${params.string_version}\\n' > STRING.provenance.txt
+    printf 'STRING (stub)\\ndata_version: STRING v${params.string_version}\\nCut-off: combined_score >= ${params.string_min_score}\\n' > STRING.provenance.txt
     """
 }
 

@@ -53,6 +53,26 @@ nextflow_pipeline {
             assert path("${outputDir}/set/druggability_scores_annot.csv").md5 ==
                    path("${projectDir}/assets/druggability_scores_annot.csv").md5
             assert workflow.trace.tasks().size() == 2
+            // the default cut-off reaches the STRING step
+            assert path("${outputDir}/set/provenance/STRING.provenance.txt").text.contains("combined_score >= 500")
+        }
+    }
+
+    test("Refuses a STRING cut-off given as a fraction") {
+        options "-stub-run"
+
+        when {
+            params {
+                datasets = "string"
+                string_min_score = 0.5
+                data_outdir = "${outputDir}/set"
+            }
+        }
+
+        then {
+            assert workflow.failed
+            assert workflow.stdout.any { it.contains("--string_min_score must be a whole number from 0 to 1000") }
+            assert !path("${outputDir}/set").exists()
         }
     }
 
