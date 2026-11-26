@@ -49,26 +49,39 @@ set_dir="$(cd "$set_dir" && pwd)"
 manifest="$set_dir/provenance/MANIFEST.tsv"
 [ -f "$manifest" ] || die "$set_dir has no provenance/MANIFEST.tsv: is it a folder made by update_data.nf?"
 
-datasets=""; yes=0; accept=0; declare -A label
+datasets=""; yes=0; accept=0
+labels=""   # one "dataset=label" line per --label
 while [ $# -gt 0 ]; do
   case "$1" in
     --datasets) datasets="$2"; shift 2 ;;
-    --label) [[ "$2" == *=* ]] || die "--label takes dataset=label"; label["${2%%=*}"]="${2#*=}"; shift 2 ;;
+    --label) [[ "$2" == *=* ]] || die "--label takes dataset=label"; labels="$labels$2"$'\n'; shift 2 ;;
     --yes) yes=1; shift ;;
     --accept-changes) accept=1; shift ;;
     *) die "unknown option $1" ;;
   esac
 done
 
-# the files of each dataset and the name of its provenance record
-declare -A files=( [string]="STRING_physical_ENSG.csv STRING_physical_geneSymbol.csv"
-                   [citations]="PubTator3_counts.csv" [druggability]="druggability_scores_annot.csv" )
-declare -A record=( [string]="STRING.provenance.txt" [citations]="citations.provenance.txt"
-                    [druggability]="druggability.provenance.txt" )
+# the files of each dataset, the name of its provenance record and the --label given for it. Plain functions
+# rather than associative arrays, which the bash 3.2 that comes with macOS does not have.
+files_of() {
+  case "$1" in
+    string)       echo "STRING_physical_ENSG.csv STRING_physical_geneSymbol.csv" ;;
+    citations)    echo "PubTator3_counts.csv" ;;
+    druggability) echo "druggability_scores_annot.csv" ;;
+  esac
+}
+record_of() {
+  case "$1" in
+    string)       echo "STRING.provenance.txt" ;;
+    citations)    echo "citations.provenance.txt" ;;
+    druggability) echo "druggability.provenance.txt" ;;
+  esac
+}
+label_of() { printf '%s' "$labels" | awk -v d="$1" 'index($0, d "=") == 1 {l = substr($0, length(d) + 2)} END {print l}'; }
 built_in_set() { awk -F'\t' -v f="$1" '$1 == f && $4 ~ /^built by update_data.nf/ {found = 1} END {exit !found}' "$manifest"; }
 if [ -z "$datasets" ]; then
   for d in string citations druggability; do
-    first="${files[$d]%% *}"
+    first="$(files_of "$d")"; first="${first%% *}"
     if built_in_set "$first"; then datasets="${datasets:+$datasets,}$d"; fi
   done
   [ -n "$datasets" ] || die "$manifest lists no dataset built by update_data.nf"
@@ -81,16 +94,16 @@ IFS=',' read -r -a todo <<< "$datasets"
 echo "Promoting from $set_dir into $assets"
 plan=(); suspicious=0
 for d in "${todo[@]}"; do
-  [ -n "${files[$d]:-}" ] || die "unknown dataset '$d'"
-  new_rec="$set_dir/provenance/${record[$d]}"
-  [ -f "$new_rec" ] || die "no ${record[$d]} in $set_dir/provenance"
-  old_label="${label[$d]:-}"
+  [ -n "$(files_of "$d")" ] || die "unknown dataset '$d'"
+  new_rec="$set_dir/provenance/$(record_of "$d")"
+  [ -f "$new_rec" ] || die "no $(record_of "$d") in $set_dir/provenance"
+  old_label="$(label_of "$d")"
   [ -n "$old_label" ] || die "give the version of the bundled $d files, used to name them in legacy_data/: --label $d=<label>, e.g. --label string=v12.5"
   [[ "$old_label" =~ ^[A-Za-z0-9._-]+$ ]] || die "--label $d=$old_label: use letters, digits, '.', '_' or '-' only (it becomes part of a file name)"
   new_version="$(sed -n 's/^data_version: //p' "$new_rec" | head -n 1)"
   echo
   echo "== $d: bundled ($old_label) -> new ($new_version)"
-  for f in ${files[$d]}; do
+  for f in $(files_of "$d"); do
     built_in_set "$f" || die "$f in $set_dir was not built by update_data.nf (see MANIFEST.tsv)"
     [ -f "$assets/$f" ] || die "no bundled $f to replace"
     retired="$legacy/${f%.*}_${old_label}.${f##*.}"
@@ -126,7 +139,7 @@ for item in "${plan[@]}"; do
   IFS='|' read -r d f retired <<< "$item"
   mv "$assets/$f" "$retired"
   cp "$set_dir/$f" "$assets/$f"
-  contents="$d, ${label[$d]}"
+  contents="$d, $(label_of "$d")"
   # the new row goes after the last row of the README's table
   row="$(printf '| `%s` | `assets/%s` (until %s) | %s |' "$(basename "$retired")" "$f" "$(date -u +%Y-%m-%d)" "$contents")"
   awk -v row="$row" '{lines[NR] = $0; if ($0 ~ /^\|/) last = NR}
