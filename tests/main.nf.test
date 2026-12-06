@@ -103,4 +103,50 @@ nextflow_pipeline {
             ).match("core_outputs")
         }
     }
+
+    // The two checks below stop the run at launch, before any task, so they need no conda envs.
+    test("Stops at launch when --ranking_network is neither neighbours nor subnet") {
+        options "-stub-run"
+
+        when {
+            params {
+                outdir = "${outputDir}/out"
+                scores = "${projectDir}/tests/fixtures/DE_test.csv"
+                ppi_network = "${projectDir}/tests/fixtures/PPI_test.csv"
+                hhnet_dir = "${outputDir}/hhnet"
+                hhnet_run_id = "check"
+                ranking_network = "neighbour"
+            }
+        }
+
+        then {
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert workflow.stdout.join('\n').contains("--ranking_network must be neighbours or subnet, not 'neighbour'")
+            assert !new File("${outputDir}/out").exists()
+        }
+    }
+
+    test("Stops at launch in subnet mode when --subnet_ranking_features is empty") {
+        options "-stub-run"
+
+        when {
+            params {
+                outdir = "${outputDir}/out"
+                scores = "${projectDir}/tests/fixtures/DE_test.csv"
+                ppi_network = "${projectDir}/tests/fixtures/PPI_test.csv"
+                hhnet_dir = "${outputDir}/hhnet"
+                hhnet_run_id = "check"
+                ranking_network = "subnet"
+                subnet_ranking_features = ""
+            }
+        }
+
+        then {
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert workflow.stdout.join('\n').contains("--subnet_ranking_features is empty")
+            assert !new File("${outputDir}/out").exists()
+        }
+    }
 }

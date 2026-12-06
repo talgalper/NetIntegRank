@@ -428,6 +428,11 @@ metrics_table <- function(g, node_id_type, cache_path) {
   deg <- degree(g, mode = "all")
   bet <- round(betweenness(g, directed = FALSE, normalized = TRUE), METRIC_DECIMALS)
   clo <- round(closeness(g, normalized = TRUE), METRIC_DECIMALS)
+  # Harmonic centrality: the mean of 1/distance to every other gene, where a gene that cannot be
+  # reached adds 0. Closeness averages only over the genes a gene can reach, so on a graph in pieces
+  # (the cluster-only subnet usually is) an isolated gene gets NaN and a gene in a 2-gene piece gets
+  # 1. Harmonic centrality gives them 0 and a low score, which is why subnet mode ranks on it.
+  harm <- round(harmonic_centrality(g, normalized = TRUE), METRIC_DECIMALS)
   eig <- round(eigen_centrality(g, directed = FALSE, scale = TRUE)$vector, METRIC_DECIMALS)
   pr  <- round(page_rank(g, directed = FALSE)$vector, METRIC_DECIMALS)
 
@@ -437,6 +442,7 @@ metrics_table <- function(g, node_id_type, cache_path) {
     degree = as.numeric(deg),
     betweenness = as.numeric(bet),
     closeness = as.numeric(clo),
+    harmonic_centrality = as.numeric(harm),
     eigen_centrality = as.numeric(eig),
     page_rank = as.numeric(pr),
     cluster = as.integer(cl)
@@ -480,7 +486,7 @@ metrics_table <- function(g, node_id_type, cache_path) {
   }
 
   out <- df[, c("ensembl_gene_id","external_gene_name","description","gene_biotype",
-               "degree","betweenness","closeness","eigen_centrality","page_rank",
+               "degree","betweenness","closeness","harmonic_centrality","eigen_centrality","page_rank",
                "cluster","source")]
   out
 }

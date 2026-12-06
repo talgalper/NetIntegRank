@@ -10,6 +10,17 @@ workflow {
   if( !params.scores )        error "Missing required --scores"
   def scores_file = singleScoresFile(params.scores)
 
+  // Checked here so that a mistake stops the run before HHNet, not after it. RANKING treats any value
+  // other than "neighbours" as subnet mode, and with an empty --subnet_ranking_features it would fall
+  // back to run_ranking.R's own default, the neighbours list with closeness.
+  def ranking_network = (params.ranking_network ?: 'neighbours').toString()
+  if( !(ranking_network in ['neighbours', 'subnet']) ) {
+    error "--ranking_network must be neighbours or subnet, not '${params.ranking_network}'"
+  }
+  if( ranking_network == 'subnet' && !(params.subnet_ranking_features ?: '').toString().trim() ) {
+    error "--subnet_ranking_features is empty; subnet mode needs a feature list (see the README, \"Ranking\")"
+  }
+
   // Reference data: a file given by its own flag, else the file of that name in --reference_dir,
   // which defaults to the bundled files in assets/
   def ref_dir   = params.reference_dir ?: "${projectDir}/assets"

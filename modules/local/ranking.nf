@@ -27,8 +27,10 @@ process RANKING {
       ? "--gene_map '${params.gene_map}'" \
       : ""
 
-    def featArg = (params.ranking_features && params.ranking_features.toString().trim()) \
-      ? "--ranking_features '${params.ranking_features}'" \
+    // Each mode has its own feature list: subnet mode ranks on harmonic_centrality instead of closeness
+    def features = useNeighbour ? params.ranking_features : params.subnet_ranking_features
+    def featArg = (features && features.toString().trim()) \
+      ? "--ranking_features '${features}'" \
       : ""
 
     def negFeatArg = (params.negative_features && params.negative_features.toString().trim()) \
