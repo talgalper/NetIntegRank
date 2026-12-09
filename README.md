@@ -881,6 +881,9 @@ The first update to the original version. **Rankings from 2.0 are not byte ident
 * **The header row of a PPI file is no longer read as an interaction.**
   HHNet and the post-processing step each decided whether the first line of the PPI file was a header from a list of column names that did not include the pipeline's own (`protein1_ENSG`, `protein1_symbol`), so the header of the bundled networks was read as an interaction between two genes named after the columns. The pair had no score and no link to any other gene, so it never reached a cluster or a metrics table, but it was part of the network HHNet builds its similarity matrix from. Both now recognise the header by the same rule, which also covers quoted names and a score column (see [Input formats](#input-formats)), and both say in the log when they skip one. The similarity matrix of a network with a header row is rebuilt once, under a new cache key.
 
+* **Tab-separated PPI files with quoted names work in the post-processing step.**
+  HHNet removed the quotation marks around gene names in a tab-separated PPI file, but the post-processing step kept them, so no cluster gene matched the network and the step stopped with an error (or wrote metrics tables with no rows). It now removes them too, as it already did for comma-separated files.
+
 * **HHNet keeps finished hierarchies when a run is restarted.**
   A run builds one hierarchy from the scores and one per permutation, which on a full network takes days. A rerun after a stop built them all again. Each hierarchy is now written under a temporary name and renamed when it is complete, and a rerun into the same HHNet run folder, such as a `-resume`, keeps the hierarchies already built from the same network and scores and builds only the missing ones. Hierarchies from other inputs are removed first (see [Caching](#caching)). Results are unchanged.
 

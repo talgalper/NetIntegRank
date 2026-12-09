@@ -56,4 +56,41 @@ nextflow_process {
             assert logs.any { it.contains("PPI: retained 2639 unique undirected edges.") }
         }
     }
+
+    // Reads what the test above published to tests/results/, so it must run after it.
+    test("HHNET_POST reads a quoted tab-separated copy of the network the same way") {
+
+        when {
+            params {
+                def tsv = new File("${outputDir}/PPI_test_quoted.tsv")
+                tsv.parentFile.mkdirs()
+                tsv.text = new File("${projectDir}/tests/fixtures/PPI_test.csv").readLines()
+                    .collect { it.replace(",", "\t") }.join("\n") + "\n"
+
+                outdir = "${outputDir}/results"
+                hhnet_min_cluster_size = 2
+                hhnet_n_clusters = 0
+                hhnet_seed = 1234
+                hhnet_node_id_type = "ensembl_gene_id"
+                hhnet_extra_colours = ""
+                hhnet_plot_max_nodes = 5000
+            }
+            process {
+                """
+                input[0] = file("${projectDir}/tests/results/hhnet/clusters_string_phys_logfc_abs.tsv")
+                input[1] = file("${outputDir}/PPI_test_quoted.tsv")
+                """
+            }
+        }
+
+        then {
+            assert process.success
+
+            // Quoted names must lose their quotes, as in a CSV, or no cluster gene matches the network and
+            // both tables come out with a header only
+            def results = "${projectDir}/tests/results/hhnet_processing"
+            assert path(process.out.subnet_metrics.get(0)).text == new File("${results}/hhnet_subnet_metrics.tsv").text
+            assert path(process.out.neighbour_metrics.get(0)).text == new File("${results}/hhnet_neighbour_metrics.tsv").text
+        }
+    }
 }

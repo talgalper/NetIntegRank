@@ -98,7 +98,8 @@ read_edge_list_auto <- function(path) {
   df <- if (delim == ",") {
     read.csv(path, header = FALSE, colClasses = "character", stringsAsFactors = FALSE, check.names = FALSE, comment.char = "")
   } else {
-    read.table(path, header = FALSE, sep = "\t", colClasses = "character", stringsAsFactors = FALSE, check.names = FALSE, quote = "", comment.char = "")
+    # double quotes are removed as in the CSV branch and in run_hhnet.sh, so quoted names match the clusters file
+    read.table(path, header = FALSE, sep = "\t", colClasses = "character", stringsAsFactors = FALSE, check.names = FALSE, quote = "\"", comment.char = "")
   }
 
   if (ncol(df) < 2) stop("PPI edge list must have at least 2 columns.", call. = FALSE)
