@@ -47,6 +47,13 @@ nextflow_process {
                 assert size() == 1
                 assert path(get(0)).exists()
             }
+
+            // The fixture's quoted header row is recognised by the R reader too (same rule as run_hhnet.sh)
+            def logs = []
+            // task folders only (work/<2 hex>/<hash>/), not the conda envs under work/conda/
+            new File("${workDir}").eachDirMatch(~/[0-9a-f]{2}/) { d -> d.eachDir { t -> def f = new File(t, ".command.err"); if (f.exists()) logs << f.text } }
+            assert logs.any { it.contains("PPI: detected a header row; it was skipped.") }
+            assert logs.any { it.contains("PPI: retained 2639 unique undirected edges.") }
         }
     }
 }

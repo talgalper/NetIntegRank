@@ -52,6 +52,32 @@ if (is.null(id_annot_cache_path) || !nzchar(id_annot_cache_path)) {
 # Helpers: I/O and cleaning
 # -------------------------
 
+# Header rule. bin/run_hhnet.sh (looks_like_header in prepare_ppi_indexed) applies the same rule, so that
+# both readers see the same network; change the two together. Line 1 is a header when its first or second
+# field is a known column name, or when the file has a third column whose line-1 field is text and whose
+# line-2 field is a number (combined_score, 0.999). Fields are compared without surrounding quotes or spaces.
+PPI_HEADER_WORDS <- c("node1", "node2", "node", "gene", "gene1", "gene2",
+                      "protein1", "protein2", "source", "target", "from", "to", "a", "b")
+PPI_HEADER_NAME <- "^(protein|gene|node)[12]?(_.*)?$"   # protein1_ENSG, gene_a, node2 ...
+PPI_NUMBER <- "^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?$"
+
+ppi_clean_field <- function(x) {
+  x <- ifelse(is.na(x), "", x)
+  gsub("^[ \t\r\"']+|[ \t\r\"']+$", "", x)
+}
+
+ppi_first_row_is_header <- function(df) {
+  fields <- ppi_clean_field(unlist(df[1, ], use.names = FALSE))
+  if (!nzchar(fields[1]) || !nzchar(fields[2])) return(TRUE)   # dropped either way; this only sets the message
+  names12 <- tolower(fields[1:2])
+  if (any(names12 %in% PPI_HEADER_WORDS) || any(grepl(PPI_HEADER_NAME, names12))) return(TRUE)
+  if (ncol(df) >= 3 && nrow(df) >= 2) {
+    third2 <- ppi_clean_field(df[2, 3])
+    if (nzchar(fields[3]) && !grepl(PPI_NUMBER, fields[3]) && grepl(PPI_NUMBER, third2)) return(TRUE)
+  }
+  FALSE
+}
+
 read_edge_list_auto <- function(path) {
   if (!file.exists(path)) stop(sprintf("PPI file does not exist: %s", path), call. = FALSE)
 
@@ -65,22 +91,26 @@ read_edge_list_auto <- function(path) {
   }
   if (length(first) == 0) stop(sprintf("PPI file appears empty: %s", path), call. = FALSE)
 
-  # detect delimiter and header
+  # detect delimiter
   delim <- if (grepl(",", first, fixed = TRUE) && !grepl("\t", first, fixed = TRUE)) "," else "\t"
-  toks <- strsplit(first, delim, fixed = TRUE)[[1]]
-  toks <- trimws(toks)
-  header_tokens <- tolower(toks[1:min(2, length(toks))])
 
-  header <- any(header_tokens %in% c("node1","node2","node","gene","gene1","gene2","protein1","protein2","source","target","from","to","a","b"))
-
-  # read full table
+  # read full table as text; the header row, if any, is found and dropped below
   df <- if (delim == ",") {
-    read.csv(path, header = header, stringsAsFactors = FALSE, check.names = FALSE, comment.char = "")
+    read.csv(path, header = FALSE, colClasses = "character", stringsAsFactors = FALSE, check.names = FALSE, comment.char = "")
   } else {
-    read.table(path, header = header, sep = "\t", stringsAsFactors = FALSE, check.names = FALSE, quote = "", comment.char = "")
+    read.table(path, header = FALSE, sep = "\t", colClasses = "character", stringsAsFactors = FALSE, check.names = FALSE, quote = "", comment.char = "")
   }
 
   if (ncol(df) < 2) stop("PPI edge list must have at least 2 columns.", call. = FALSE)
+
+  # skip comment rows, as run_hhnet.sh does
+  df <- df[!startsWith(trimws(df[[1]]), "#"), , drop = FALSE]
+  if (nrow(df) == 0) stop(sprintf("PPI file has no rows: %s", path), call. = FALSE)
+
+  if (ppi_first_row_is_header(df)) {
+    message("PPI: detected a header row; it was skipped.")
+    df <- df[-1, , drop = FALSE]
+  }
 
   extra_cols <- ncol(df) - 2
   if (extra_cols > 0) {

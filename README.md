@@ -432,7 +432,7 @@ Expected format:
 
 Optional:
 
-* header row
+* a header row. The first line is taken as a header when its first or second column has a usual column name (`protein1`, `gene2`, `node`, `source`, `target`, `from`, `to`, `a`, `b`, or a name that starts with `protein`, `gene` or `node`, then an optional `1` or `2`, then `_`, such as `protein1_ENSG` or `gene_a`), or when the file has a third column that holds a number on line 2 and text on line 1 (such as `combined_score`). Quotes and spaces around the names are ignored. Any other first line is read as an interaction, so remove a header with other names from a file of two columns. HHNet and the post-processing step use the same rule, and both say in the log when they skip a header.
 * extra columns (these are ignored by the HHNet wrapper if only the first two columns are required)
 
 The HHNet wrapper is expected to:
@@ -720,6 +720,8 @@ nf-test test tests/modules/local/hhnet_post.nf.test --profile conda --verbose
 nf-test test tests/modules/local/ranking.nf.test --profile conda --verbose
 ```
 
+Run them in this order: each reads what the one before it wrote to `tests/results/`. The HHNet test also checks that the header row of the test network is not read as an interaction, and runs a copy of the network without its header, which must give the same network and the same clusters (in HHNet run folder `test_noheader`).
+
 ### Running all tests
 
 If your repository is organised with the standard `tests/` layout, you can run all tests with:
@@ -869,6 +871,9 @@ The first update to the original version. **Rankings from 2.0 are not byte ident
 
 * **HHNet no longer writes into another run's cache entry.**
   When HHNet reuses cached intermediate files, it links them into its run folder. If the next run in that folder had a different score file or PPI network, HHNet wrote its new files through those links and replaced the earlier data's cached files, so a later run of the earlier data reused the wrong files without a warning. A run that computes its intermediates now removes those links first. Runs that kept each dataset in its own run folder were not affected. If runs with different data shared a run folder before this change, delete `bin/hierarchical-hotnet/cache/hhnet_intermediates/` so the cache is rebuilt.
+
+* **The header row of a PPI file is no longer read as an interaction.**
+  HHNet and the post-processing step each decided whether the first line of the PPI file was a header from a list of column names that did not include the pipeline's own (`protein1_ENSG`, `protein1_symbol`), so the header of the bundled networks was read as an interaction between two genes named after the columns. The pair had no score and no link to any other gene, so it never reached a cluster or a metrics table, but it was part of the network HHNet builds its similarity matrix from. Both now recognise the header by the same rule, which also covers quoted names and a score column (see [Input formats](#input-formats)), and both say in the log when they skip one. The similarity matrix of a network with a header row is rebuilt once, under a new cache key.
 
 * **Runs stop instead of overwriting earlier results.**
   Before anything runs, the pipeline checks for an output folder that already holds results (unless the run resumes the run that wrote them, from the same input data) and for an HHNet run folder holding a run made from other data. If it finds either, it stops, says what would be overwritten, and prints the command twice: with a new `--hhnet_run_id` and/or `--outdir`, and with the new `--overwrite true`, which runs anyway (see [Overwrite check](#overwrite-check)). HHNet run folders record their input data in `data/run_inputs.tsv` and output folders record the run that wrote them in `pipeline_info/run_record.tsv`; folders made by earlier versions have no record, so a run into one stops until it gets a new name or `--overwrite true`. `--scores` must name a single file: a pattern matching several files used to run only one of them, and now stops with an error. Each run prints the HHNet run folder it uses.

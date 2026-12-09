@@ -54,6 +54,7 @@ Caching:
     so a run with a different --num_permutations computes its own intermediates.
     A cache hit skips find_permutation_bins, permute_scores, and construct_hierarchy entirely,
     and links the cached files into the current intermediate directory before process_hierarchies.
+
 USAGE
 }
 
@@ -180,6 +181,7 @@ prepare_ppi_indexed() {
   python - "$in_path" "$edge_out" "$index_out" "$genes_out" <<'PY'
 import csv
 import pathlib
+import re
 import sys
 
 in_path = pathlib.Path(sys.argv[1])
@@ -204,16 +206,39 @@ except csv.Error:
 
 rows = csv.reader(text.splitlines(), dialect)
 
-def looks_like_header(row):
+# Header rule. bin/process_hhnet_results.R (ppi_first_row_is_header) applies the same rule, so that both
+# readers see the same network; change the two together.
+HEADER_WORDS = {
+    "node1","node2","node","gene","gene1","gene2",
+    "protein1","protein2","source","target","from","to","a","b"
+}
+HEADER_NAME = re.compile(r"^(protein|gene|node)[12]?(_.*)?$")   # protein1_ENSG, gene_a, node2 ...
+NUMBER = re.compile(r"^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?$")
+
+def clean_field(x):
+    return x.strip(" \t\r\"'")
+
+def looks_like_header(row, next_row):
+    # Line 1 is a header when its first or second field is a known column name, or when the file has a
+    # third column whose line-1 field is text and whose line-2 field is a number (combined_score, 0.999).
     if not row or len(row) < 2:
         return True
-    a = row[0].strip().lower()
-    b = row[1].strip().lower()
-    header_tokens = {
-        "node1","node2","node","gene","gene1","gene2",
-        "protein1","protein2","source","target","from","to","a","b"
-    }
-    return (a in header_tokens) or (b in header_tokens)
+    fields = [clean_field(x) for x in row]
+    if not fields[0] or not fields[1]:
+        return True   # dropped either way; this only sets the message
+    a = fields[0].lower()
+    b = fields[1].lower()
+    if a in HEADER_WORDS or b in HEADER_WORDS or HEADER_NAME.match(a) or HEADER_NAME.match(b):
+        return True
+    if next_row is not None and len(fields) >= 3 and len(next_row) >= 3:
+        if fields[2] != "" and not NUMBER.match(fields[2]) and NUMBER.match(clean_field(next_row[2])):
+            return True
+    return False
+
+data_rows = [row for row in rows if row and not row[0].lstrip().startswith("#")]
+header_skipped = bool(data_rows) and looks_like_header(data_rows[0], data_rows[1] if len(data_rows) > 1 else None)
+if header_skipped:
+    data_rows = data_rows[1:]
 
 directed_seen = set()
 undirected_seen = set()
@@ -226,19 +251,8 @@ self_loop_rows = 0
 directed_dup_rows = 0
 reverse_dup_rows = 0
 undirected_dup_rows = 0
-header_skipped = False
 
-for row in rows:
-    if not row:
-        continue
-    if row[0].lstrip().startswith("#"):
-        continue
-
-    if total_rows == 0 and looks_like_header(row):
-        header_skipped = True
-        total_rows += 1
-        continue
-
+for row in data_rows:
     total_rows += 1
 
     if len(row) >= 3 and any(x.strip() for x in row[2:]):
@@ -365,11 +379,13 @@ def is_number(x):
         return False
 
 def looks_like_header(row):
+    # A first row whose score is not a number is dropped either way; calling it a header only sets the message.
     if not row or len(row) < 2:
         return True
     a = row[0].strip().lower()
     b = row[1].strip().lower()
-    return (a in {"gene","gene_id","id","node","symbol"}) or (b in {"score","logfc","stat","value","hhnet_score"})
+    return (a in {"gene","gene_id","id","node","symbol"}) or (b in {"score","logfc","stat","value","hhnet_score"}) \
+        or not is_number(b.strip("\"'"))
 
 total = 0
 kept = 0

@@ -35,6 +35,63 @@ nextflow_process {
                 assert path(get(0)).getFileName().toString() == "clusters_string_phys_logfc_abs.tsv"
                 assert path(get(0)).readLines().size() >= 2
             }
+
+            // The fixture starts with a quoted header row ("protein1_ENSG","protein2_ENSG","combined_score").
+            // It must not be indexed as an edge: one index row per distinct gene in the file, and no header names.
+            def fixtureGenes = new File("${projectDir}/tests/fixtures/PPI_test.csv").readLines().drop(1)
+                .collectMany { it.split(",").take(2).collect { g -> g.replace('"', '').trim() } } as Set
+            def indexed = new File("${projectDir}/bin/hierarchical-hotnet/runs/test/data/index_gene.tsv").readLines()
+                .collect { it.split("\t")[1] }
+            assert indexed.size() == fixtureGenes.size()
+            assert indexed as Set == fixtureGenes
+            assert !indexed.contains("protein1_ENSG") && !indexed.contains("protein2_ENSG")
+
+            def logs = []
+            // task folders only (work/<2 hex>/<hash>/), not the conda envs under work/conda/
+            new File("${workDir}").eachDirMatch(~/[0-9a-f]{2}/) { d -> d.eachDir { t -> def f = new File(t, ".command.out"); if (f.exists()) logs << f.text } }
+            assert logs.any { it.contains("PPI: detected a header row; it was skipped.") }
+        }
+    }
+
+    // Reads what the test above wrote to runs/test/, so it must run after it.
+    test("HHNET indexes a headerless copy of the network the same way") {
+
+        when {
+            params {
+                def noHeader = new File("${outputDir}/PPI_test_noheader.csv")
+                noHeader.parentFile.mkdirs()
+                noHeader.text = new File("${projectDir}/tests/fixtures/PPI_test.csv").readLines().drop(1).join("\n") + "\n"
+
+                outdir = "${outputDir}/results"
+                hhnet_network_name = "string_phys"
+                hhnet_score_name = "logfc_abs"
+                hhnet_num_permutations = 10
+                hhnet_compile_fortran = "never"
+                hhnet_run_id = "test_noheader"
+            }
+            process {
+                """
+                input[0] = file("${projectDir}/tests/fixtures/DE_test.csv")
+                input[1] = file("${outputDir}/PPI_test_noheader.csv")
+                """
+            }
+        }
+
+        then {
+            assert process.success
+
+            def runs = "${projectDir}/bin/hierarchical-hotnet/runs"
+            // Same indexed network, so the first edge of a headerless file is kept, and the same clusters
+            assert new File("${runs}/test_noheader/data/edge_list.tsv").text == new File("${runs}/test/data/edge_list.tsv").text
+            assert new File("${runs}/test_noheader/data/index_gene.tsv").text == new File("${runs}/test/data/index_gene.tsv").text
+            assert path(process.out.clusters.get(0)).text ==
+                new File("${projectDir}/tests/results/hhnet/clusters_string_phys_logfc_abs.tsv").text
+
+            def logs = []
+            // task folders only (work/<2 hex>/<hash>/), not the conda envs under work/conda/
+            new File("${workDir}").eachDirMatch(~/[0-9a-f]{2}/) { d -> d.eachDir { t -> def f = new File(t, ".command.out"); if (f.exists()) logs << f.text } }
+            assert logs.size() == 1
+            assert !logs[0].contains("PPI: detected a header row")
         }
     }
 }
