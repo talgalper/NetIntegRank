@@ -151,9 +151,11 @@ chmod +x bin/run_hhnet.sh bin/process_hhnet_results.R bin/run_ranking.R
 
 ## Running the pipeline
 > **Note -**
-> If your run is interupted, include `-resume` in the command and it will continue from the last cahced save:
+> If your run is interrupted, include `-resume` in the command and it will continue from the last cached save:
 > `nextflow run main.nf -profile conda -resume \`
 >   ...
+>
+> If it stopped during HHNet, the hierarchies HHNet had finished are kept in its run folder and only the rest are built (see [Caching](#caching)).
 
 > If the run is repeatedly being stopped when trying to annotate IDs, try again later or restart the working environment. Sometimes it's just issues on the Ensembl server side.
 
@@ -811,7 +813,7 @@ Each HHNet run folder records the files it was made from, with their SHA-256, in
 
 ### Caching
 
-HHNet keeps work that later runs can reuse: the similarity matrix of each PPI network, and the permutations and hierarchies of each combination of network, scores and number of permutations.
+HHNet keeps work that later runs can reuse: the similarity matrix of each PPI network, and the permutations and hierarchies of each combination of network, scores and number of permutations. A run that stops part-way keeps the hierarchies it finished, so running it again builds only the rest.
 
 <details>
 <summary>How the caches work</summary>
@@ -832,6 +834,10 @@ params.hhnet_intermediate_cache_dir = "${projectDir}/cache/hhnet_intermediates"
 ```
 
 Add `cache/` to `.gitignore` to keep it out of version control.
+
+**Restarting a run**
+
+Building the hierarchies, one from the scores and one for each permutation, is the slowest step of a run. Each one is written to the HHNet run folder (`intermediate/<network_name>_<score_name>/`) under a temporary `.part` name and renamed only when it is complete. A run that computes its intermediates (no cache hit) keeps the hierarchies its folder already holds from the same indexed network and scores, recorded in `hierarchy_inputs.tsv` in that folder, and builds only the missing ones; the log says `Hierarchies: <k> of <n> already built; building <n - k>`. Hierarchies from another network or score file, or from earlier versions (which did not record their inputs), are removed first. A run that is stopped, by `Ctrl+C` or by losing the machine, therefore loses only the hierarchies it was building at the time. The run folder is outside Nextflow's work directory, so this works for a `-resume` and for any run of the same data with the same `--hhnet_run_id`.
 
 </details>
 
@@ -874,6 +880,9 @@ The first update to the original version. **Rankings from 2.0 are not byte ident
 
 * **The header row of a PPI file is no longer read as an interaction.**
   HHNet and the post-processing step each decided whether the first line of the PPI file was a header from a list of column names that did not include the pipeline's own (`protein1_ENSG`, `protein1_symbol`), so the header of the bundled networks was read as an interaction between two genes named after the columns. The pair had no score and no link to any other gene, so it never reached a cluster or a metrics table, but it was part of the network HHNet builds its similarity matrix from. Both now recognise the header by the same rule, which also covers quoted names and a score column (see [Input formats](#input-formats)), and both say in the log when they skip one. The similarity matrix of a network with a header row is rebuilt once, under a new cache key.
+
+* **HHNet keeps finished hierarchies when a run is restarted.**
+  A run builds one hierarchy from the scores and one per permutation, which on a full network takes days. A rerun after a stop built them all again. Each hierarchy is now written under a temporary name and renamed when it is complete, and a rerun into the same HHNet run folder, such as a `-resume`, keeps the hierarchies already built from the same network and scores and builds only the missing ones. Hierarchies from other inputs are removed first (see [Caching](#caching)). Results are unchanged.
 
 * **Runs stop instead of overwriting earlier results.**
   Before anything runs, the pipeline checks for an output folder that already holds results (unless the run resumes the run that wrote them, from the same input data) and for an HHNet run folder holding a run made from other data. If it finds either, it stops, says what would be overwritten, and prints the command twice: with a new `--hhnet_run_id` and/or `--outdir`, and with the new `--overwrite true`, which runs anyway (see [Overwrite check](#overwrite-check)). HHNet run folders record their input data in `data/run_inputs.tsv` and output folders record the run that wrote them in `pipeline_info/run_record.tsv`; folders made by earlier versions have no record, so a run into one stops until it gets a new name or `--overwrite true`. `--scores` must name a single file: a pattern matching several files used to run only one of them, and now stops with an error. Each run prints the HHNet run folder it uses.

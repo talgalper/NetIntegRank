@@ -55,6 +55,11 @@ Caching:
     A cache hit skips find_permutation_bins, permute_scores, and construct_hierarchy entirely,
     and links the cached files into the current intermediate directory before process_hierarchies.
 
+  Restarting a run:
+    Without a cache hit, hierarchies already finished in the run folder from the same indexed network and
+    scores (recorded in intermediate/<NETWORK>_<SCORE>/hierarchy_inputs.tsv) are kept, and only the missing
+    ones are built. A hierarchy is written under a .part name and renamed when it is complete, so a stopped
+    run loses only the hierarchies it was building. Hierarchies from other inputs are removed first.
 USAGE
 }
 
@@ -601,6 +606,65 @@ store_cached_intermediates() {
   echo "[Intermediate cache] Store complete — stamp written"
 }
 
+# ---------------------------------------------------------------------------
+# Hierarchies: build only the ones not already finished, so a restarted run keeps its finished ones
+# ---------------------------------------------------------------------------
+# Hierarchy i depends only on the indexed network, the scores and seed i, so one already built from the same
+# indexed edge list and scores_0.tsv is kept. hierarchy_inputs.tsv in the folder records the SHA-256 of both;
+# if it is missing or names other inputs, every hierarchy in the folder is removed first. Each job writes
+# its two files under .part names and renames them only when construct_hierarchy.py succeeds, so a stopped
+# run leaves only complete hierarchies. Run from inside HHNET_DIR, on a cache miss, after the links of an
+# earlier cache hit have been removed (a hit only adds links, so real files here were written by this function).
+construct_missing_hierarchies() {
+  local dir="$1"
+  local stamp="${dir}/hierarchy_inputs.tsv"
+  local want have i missing="" n_total n_missing n_kept job
+
+  want="$(printf 'edge_list_sha256\t%s\nscores_0_sha256\t%s\n' \
+    "$(compute_file_sha256 "$EDGE_LIST_FILE")" "$(compute_file_sha256 "$SCORES0_FILE")")"
+  have=""
+  if [[ -f "$stamp" ]]; then have="$(cat "$stamp")"; fi
+
+  if [[ "$have" != "$want" ]]; then
+    if compgen -G "${dir}/hierarchy_edge_list_*.tsv" > /dev/null || compgen -G "${dir}/hierarchy_index_gene_*.tsv" > /dev/null; then
+      if [[ -n "$have" ]]; then
+        echo "Hierarchies: the ones in ${dir} were built from another network or score file; removing them."
+      else
+        echo "Hierarchies: the ones in ${dir} did not record their inputs; removing them."
+      fi
+    fi
+    find "$dir" -maxdepth 1 -type f \( -name 'hierarchy_edge_list_*.tsv' -o -name 'hierarchy_index_gene_*.tsv' \) -delete
+    printf '%s\n' "$want" > "$stamp"
+  fi
+
+  # Leftovers of jobs that were stopped part-way
+  find "$dir" -maxdepth 1 -name 'hierarchy_*.tsv.part' -delete
+
+  for i in $(seq 0 "$NUM_PERMUTATIONS"); do
+    if [[ ! -f "${dir}/hierarchy_edge_list_${i}.tsv" || ! -f "${dir}/hierarchy_index_gene_${i}.tsv" ]]; then
+      missing="${missing} ${i}"
+    fi
+  done
+  n_total=$((NUM_PERMUTATIONS + 1))
+  n_missing=$(echo $missing | wc -w | tr -d ' ')
+  n_kept=$((n_total - n_missing))
+  echo "Hierarchies: ${n_kept} of ${n_total} already built; building ${n_missing}"
+  [[ "$n_missing" -gt 0 ]] || return 0
+
+  # One job per hierarchy: $1 similarity matrix, $2 index-gene file, $3 this folder, $4 the index. parallel -q
+  # quotes every word, so the paths reach sh as arguments whatever characters they hold. Kept on one line.
+  # shellcheck disable=SC2016
+  job='python src/construct_hierarchy.py -smf "$1" -igf "$2" -gsf "$3/scores_$4.tsv"'
+  job="${job}"' -helf "$3/hierarchy_edge_list_$4.tsv.part" -higf "$3/hierarchy_index_gene_$4.tsv.part"'
+  job="${job}"' && mv "$3/hierarchy_edge_list_$4.tsv.part" "$3/hierarchy_edge_list_$4.tsv"'
+  job="${job}"' && mv "$3/hierarchy_index_gene_$4.tsv.part" "$3/hierarchy_index_gene_$4.tsv"'
+
+  # shellcheck disable=SC2086
+  parallel -q -u -j "$NUM_CORES" --bar \
+    sh -c "$job" _ "$SIMILARITY_MATRIX_FILE" "$INDEX_GENE_FILE" "$dir" {} \
+    ::: $missing
+}
+
 # Record which input files this run folder is made from, before anything in it is replaced. main.nf
 # compares it with the next run's inputs and stops a run with other data from overwriting the folder.
 write_run_inputs() {
@@ -700,14 +764,7 @@ if [[ "$_INTERMEDIATE_CACHE_HIT" -eq 0 ]]; then
     ::: $(seq "$NUM_PERMUTATIONS")
 
   echo "Constructing hierarchies..."
-  parallel -u -j "$NUM_CORES" --bar \
-    python src/construct_hierarchy.py \
-      -smf  "$SIMILARITY_MATRIX_FILE" \
-      -igf  "$INDEX_GENE_FILE" \
-      -gsf  "${INTERMEDIATE_DIR}/${NETWORK}_${SCORE}/scores_{}.tsv" \
-      -helf "${INTERMEDIATE_DIR}/${NETWORK}_${SCORE}/hierarchy_edge_list_{}.tsv" \
-      -higf "${INTERMEDIATE_DIR}/${NETWORK}_${SCORE}/hierarchy_index_gene_{}.tsv" \
-    ::: $(seq 0 "$NUM_PERMUTATIONS")
+  construct_missing_hierarchies "${INTERMEDIATE_DIR}/${NETWORK}_${SCORE}"
 
   if [[ -n "$INTERMEDIATE_CACHE_DIR" ]]; then
     store_cached_intermediates \
