@@ -64,6 +64,10 @@ NetIntegRank is intended for POSIX-style environments such as:
 - macOS
 - Windows via WSL
 
+### Memory
+
+HHNet builds `--cpus` hierarchies at once, and on the bundled STRING network each one can hold about 6.5 GB of memory until it finishes. Keep `--cpus` × 6.5 GB within the machine's RAM (see [`--cpus`](#general)).
+
 ---
 
 ## Installation
@@ -520,6 +524,10 @@ If `--gene_map` is not provided, the ranking stage attempts to reuse an annotati
   Folder holding the four reference files under the bundled names. A per-file flag (`--ppi_network`, `--druggability`, `--ml_scores`, `--citations`) replaces that one file.
   Default: `assets/` in the pipeline folder
 
+* `--cpus`
+  CPUs for each of the three steps. HHNet builds this many hierarchies at once, and on the bundled STRING network (16,389 genes) each one can hold about 6.5 GB of memory until it finishes. Keep `--cpus` × 6.5 GB within the machine's RAM, with some to spare: on a 64 GB machine, at most 8. Smaller networks need less.
+  Default: `4`
+
 ---
 
 ### HHNet
@@ -886,6 +894,9 @@ The first update to the original version. **Rankings from 2.0 are not byte ident
 
 * **HHNet keeps finished hierarchies when a run is restarted.**
   A run builds one hierarchy from the scores and one per permutation, which on a full network takes days. A rerun after a stop built them all again. Each hierarchy is now written under a temporary name and renamed when it is complete, and a rerun into the same HHNet run folder, such as a `-resume`, keeps the hierarchies already built from the same network and scores and builds only the missing ones. Hierarchies from other inputs are removed first (see [Caching](#caching)). Results are unchanged.
+
+* **HHNet's hierarchy jobs no longer crawl on large Linux machines.**
+  At every step of building a hierarchy, HHNet makes a new full-size copy of part of the similarity matrix. On Linux the memory allocator returned each copy to the system as soon as it was freed and had to fetch fresh memory for the next one, and with many jobs at once the system spent nearly all its time doing that: on a 128-core machine each hierarchy took about 100 minutes. `run_hhnet.sh` now sets two allocator settings for the hierarchy jobs, `MALLOC_MMAP_MAX_=0` and `MALLOC_TRIM_THRESHOLD_=68719476736`, so that freed memory is kept and reused: on the same machine a hierarchy took 5 to 7 minutes with 64 jobs at once. Values already set in your environment are kept, and macOS ignores the settings. Results are unchanged. Each job now holds its peak memory, about 6.5 GB on the bundled network, until it finishes, so keep `--cpus` × 6.5 GB within the machine's RAM (see [`--cpus`](#general)).
 
 * **Runs stop instead of overwriting earlier results.**
   Before anything runs, the pipeline checks for an output folder that already holds results (unless the run resumes the run that wrote them, from the same input data) and for an HHNet run folder holding a run made from other data. If it finds either, it stops, says what would be overwritten, and prints the command twice: with a new `--hhnet_run_id` and/or `--outdir`, and with the new `--overwrite true`, which runs anyway (see [Overwrite check](#overwrite-check)). HHNet run folders record their input data in `data/run_inputs.tsv` and output folders record the run that wrote them in `pipeline_info/run_record.tsv`; folders made by earlier versions have no record, so a run into one stops until it gets a new name or `--overwrite true`. `--scores` must name a single file: a pattern matching several files used to run only one of them, and now stops with an error. Each run prints the HHNet run folder it uses.

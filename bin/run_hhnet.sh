@@ -19,6 +19,7 @@ Optional:
   --score_name        Score label (default: DE)
   --num_permutations  Number of score permutations (default: 100)
   --num_cores         Number of cores for GNU parallel and HHNet post-processing (default: 1)
+                      Each hierarchy job can hold about 6.5 GB on a 16,000-gene network; keep num_cores x 6.5 GB within RAM.
   --compile_fortran        Fortran compilation mode: auto|always|never (default: auto)
   --hhnet_dir              Path to hierarchical_hotnet directory (default: <script_dir>/hierarchical_hotnet
                            fallback: <script_dir>/hierarchical-hotnet)
@@ -659,10 +660,24 @@ construct_missing_hierarchies() {
   job="${job}"' && mv "$3/hierarchy_edge_list_$4.tsv.part" "$3/hierarchy_edge_list_$4.tsv"'
   job="${job}"' && mv "$3/hierarchy_index_gene_$4.tsv.part" "$3/hierarchy_index_gene_$4.tsv"'
 
+  # Memory allocator settings for the hierarchy jobs. They are glibc's (Linux); macOS ignores them. At every step
+  # of its clustering, construct_hierarchy.py passes the seed-by-seed similarity matrix to HHNet's Fortran routines,
+  # and f2py converts it to a new float64, Fortran-ordered copy each time (about 216 MB at 5,193 seeds). glibc
+  # serves blocks that size with mmap and returns them to the kernel when they are freed, so every call faults in
+  # fresh zeroed pages. On a 128-core Linux machine (2026-12-10) the jobs spent 95% of their CPU time in the kernel,
+  # at 7 million page faults a second, and took about 100 minutes each. MALLOC_MMAP_MAX_=0 and a 64 GiB
+  # MALLOC_TRIM_THRESHOLD_ (in effect, never trim) make glibc keep freed memory and reuse it: byte-identical
+  # hierarchies, 52 s for one job alone and 5-7 minutes each with 64 at once. The cost: each job holds its peak,
+  # about 6 GiB (6.5 GB) on the bundled 16,389-gene network, until it ends, so --num_cores x 6.5 GB must fit in RAM.
+  # A 1 GB trim threshold held 2 GB but took 415 s for that 52 s job. Values already set in the environment are
+  # kept. Only this call gets them: the similarity-matrix build was never tested with them.
+  # The fix belongs in this wrapper, not in HHNet's own code, so it carries over when HHNet is downloaded
+  # instead of shipped with the pipeline.
   # shellcheck disable=SC2086
-  parallel -q -u -j "$NUM_CORES" --bar \
-    sh -c "$job" _ "$SIMILARITY_MATRIX_FILE" "$INDEX_GENE_FILE" "$dir" {} \
-    ::: $missing
+  MALLOC_MMAP_MAX_="${MALLOC_MMAP_MAX_:-0}" MALLOC_TRIM_THRESHOLD_="${MALLOC_TRIM_THRESHOLD_:-68719476736}" \
+    parallel -q -u -j "$NUM_CORES" --bar \
+      sh -c "$job" _ "$SIMILARITY_MATRIX_FILE" "$INDEX_GENE_FILE" "$dir" {} \
+      ::: $missing
 }
 
 # Record which input files this run folder is made from, before anything in it is replaced. main.nf
