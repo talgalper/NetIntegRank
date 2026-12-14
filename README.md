@@ -201,7 +201,7 @@ The params can be run in command line as well if you want to do your own scripti
     --hhnet_min_cluster_size 2 \
     --hhnet_n_clusters 0 \
     --ranking_network neighbours \
-    --ranking_features "degree,betweenness,closeness,eigen_centrality,page_rank,drug_score"
+    --ranking_features "degree,betweenness,closeness,eigen_centrality,drug_score"
   ```
 </details>
 
@@ -593,13 +593,13 @@ If `--gene_map` is not provided, the ranking stage attempts to reuse an annotati
 
 * `--ranking_features` \
   Default:
-  `degree,betweenness,closeness,eigen_centrality,page_rank,drug_score`
+  `degree,betweenness,closeness,eigen_centrality,drug_score`
 
-  Comma-separated numeric columns used in the averaged ranking in `neighbours` mode.
+  Comma-separated numeric columns used in the averaged ranking in `neighbours` mode. `page_rank` is still in both metrics tables but not in either default list, because on an undirected network its order of genes closely follows `degree`; add it to the list to rank on it.
 
 * `--subnet_ranking_features` \
   Default:
-  `degree,betweenness,harmonic_centrality,eigen_centrality,page_rank,drug_score`
+  `degree,betweenness,harmonic_centrality,eigen_centrality,drug_score`
 
   The same for `subnet` mode, with `harmonic_centrality` in place of `closeness`. The cluster-only subnet is usually in several pieces, because HHNet can put genes in one cluster that are linked only through genes outside it. Closeness averages only over the genes a gene can reach, so a gene with no link to another cluster gene has no closeness (`NA`) and would be set aside in `final_ranked_incomplete.tsv`, and a gene in a piece of two genes gets the highest possible closeness. Harmonic centrality counts a gene that cannot be reached as 0, so these genes get 0 or a low score and are still ranked. An empty list stops the run at launch in `subnet` mode.
 
@@ -872,7 +872,10 @@ The first update to the original version. **Rankings from 2.0 are not byte ident
   Under each combination of feature weights, genes with equal scores now receive the average of the ranks they span. In 1.0 they were ranked in the order they appeared in the metrics table, which follows the row order of the PPI file. `final_ranked.tsv` is now sorted by `avg_rank`, then by gene name.
 
 * **Subnet mode ranks on harmonic centrality instead of closeness.**
-  Both metrics tables have a new `harmonic_centrality` column, and `--ranking_network subnet` now ranks on the new `--subnet_ranking_features` (default `degree,betweenness,harmonic_centrality,eigen_centrality,page_rank,drug_score`). The cluster-only subnet is usually in several pieces, and closeness counts only the genes a gene can reach, so cluster genes with no link to another cluster gene had no closeness and were left out of the ranking, and the genes of a two-gene piece scored as high as possible. Harmonic centrality counts unreachable genes as 0, so every cluster gene with a gene name and a druggability score is now ranked (see [`--subnet_ranking_features`](#ranking)). `--ranking_features` applies to neighbours mode, which is unchanged. `--ranking_network` must be `neighbours` or `subnet`: other values used to run subnet mode, and now stop the run at launch.
+  Both metrics tables have a new `harmonic_centrality` column, and `--ranking_network subnet` now ranks on the new `--subnet_ranking_features` (default `degree,betweenness,harmonic_centrality,eigen_centrality,drug_score`). The cluster-only subnet is usually in several pieces, and closeness counts only the genes a gene can reach, so cluster genes with no link to another cluster gene had no closeness and were left out of the ranking, and the genes of a two-gene piece scored as high as possible. Harmonic centrality counts unreachable genes as 0, so every cluster gene with a gene name and a druggability score is now ranked (see [`--subnet_ranking_features`](#ranking)). `--ranking_features` applies to neighbours mode, which is unchanged. `--ranking_network` must be `neighbours` or `subnet`: other values used to run subnet mode, and now stop the run at launch.
+
+* **PageRank is no longer a default ranking feature.**
+  The defaults are now `degree,betweenness,closeness,eigen_centrality,drug_score` for `--ranking_features` and `degree,betweenness,harmonic_centrality,eigen_centrality,drug_score` for `--subnet_ranking_features`. On an undirected network PageRank orders genes much as degree does, so it added a second copy of degree to the ranking rather than new information. With five features instead of six, the ranking averages over 1,001 combinations of feature weights instead of 3,003 (at the default `--ranking_step` of 0.1), so it does about a third of the work. Both metrics tables still have the `page_rank` column, and adding `page_rank` to either list ranks on it as before.
 
 * **Updated for Nextflow 26.10.**
   The workflow now uses the current `channel.fromPath` spelling in place of the deprecated `Channel.fromPath`, and the two R scripts are called by name from `bin/` in the same way as `run_hhnet.sh`, so they must be executable (see Installation, step 6). `nextflow lint` reports no errors or warnings. The full test suite passes on Nextflow 26.10.5 with nf-test 0.9.5, with outputs identical to those from Nextflow 26.04.6.
